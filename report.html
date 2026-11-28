@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Customer conversations: findings and build plan</title>
+<style>
+@page { size: A4; margin: 16mm 16mm 16mm 16mm; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin:0; font-family: system-ui,-apple-system,"Segoe UI",sans-serif; color:#191919; font-size:10pt; line-height:1.45; background:#fff; }
+.page { max-width: 672px; margin: 0 auto; }
+.eyebrow { font-size:8.5pt; letter-spacing:.08em; text-transform:uppercase; color:#666666; }
+h1 { text-wrap:balance; font-size:21pt; line-height:1.15; margin:6px 0 6px; font-weight:650; letter-spacing:-.01em; }
+.sub { color:#666666; font-size:10.5pt; margin:0 0 14px; }
+.rule { height:3px; width:44px; background:#257de0; border-radius:2px; margin:0 0 14px; }
+h2 { font-size:13pt; margin:22px 0 8px; font-weight:650; break-after:avoid; }
+p { margin:0 0 8px; }
+ul,ol { margin:0 0 8px; padding-left:18px; }
+ol { padding-left:24px; }
+li { margin:0 0 5px; }
+.ask { border:1px solid rgba(11,11,11,.10); border-left:3px solid #257de0; border-radius:6px; padding:10px 14px; background:#f9f9f9; margin:0 0 14px; }
+.ask b { font-weight:650; }
+.kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:0 0 14px; }
+.kpi { border:1px solid rgba(11,11,11,.10); border-radius:8px; padding:10px 12px; }
+.kpi .l { font-size:8.5pt; color:#666666; }
+.kpi .v { font-size:19pt; font-weight:650; line-height:1.2; margin:2px 0; }
+.kpi .d { font-size:8.5pt; color:#666666; }
+.caveat { font-size:9pt; color:#666666; }
+.caveat li { margin-bottom:3px; }
+figure { margin:14px 0 0; break-inside:avoid; border:1px solid rgba(11,11,11,.10); border-radius:8px; padding:14px 16px 10px; }
+figcaption .t { font-weight:650; font-size:10.5pt; }
+figcaption .s { color:#666666; font-size:9pt; margin-bottom:8px; }
+.legend { display:flex; gap:16px; font-size:9pt; color:#666666; margin:0 0 4px; }
+.legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; position:relative; top:-1px; }
+svg text { font-family: system-ui,-apple-system,"Segoe UI",sans-serif; font-size:9.5px; fill:#191919; }
+svg .tick { fill:#666666; font-size:9px; font-variant-numeric:tabular-nums; }
+svg .grp { fill:#666666; font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
+svg .lab { fill:#191919; }
+svg .lab.b, svg .val { font-weight:650; }
+svg .note { fill:#666666; font-weight:400; }
+table { width:100%; border-collapse:collapse; font-size:9pt; line-height:1.38; }
+th { text-align:left; font-weight:650; font-size:8.5pt; color:#666666; padding:6px 10px 6px 0; border-bottom:1px solid #c2c2c2; }
+td { vertical-align:top; padding:6px 10px 6px 0; border-bottom:1px solid #e7e7e7; }
+tr { break-inside:avoid; }
+td.wk { white-space:nowrap; font-variant-numeric:tabular-nums; }
+th:nth-child(1){width:15%} th:nth-child(2){width:15%} th:nth-child(3){width:42%} th:nth-child(4){width:28%}
+.pb { break-before:page; }
+.pb h2:first-child { margin-top:0; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:0 22px; }
+ol.q li { margin-bottom:0; break-inside:avoid; }
+ol.q li .a { height:50px; background:linear-gradient(#e7e7e7,#e7e7e7) 0 24px/100% 1px no-repeat, linear-gradient(#e7e7e7,#e7e7e7) 0 44px/100% 1px no-repeat; }
+.foot { margin-top:18px; padding-top:8px; border-top:1px solid #e7e7e7; font-size:8.5pt; color:#666666; }
+</style></head>
+<body><div class="page">
+
+<div class="eyebrow">Hackathon team · For review before hack day, 1 Dec 2026</div>
+<h1>Customer conversations: what we found and what we plan to build</h1>
+<p class="sub">Twelve weeks of customer-service contacts across private cardholders, corporate cardholders and corporate administrators.</p>
+<div class="rule"></div>
+
+<div class="ask"><b>What we need from you:</b> ten minutes on the questions on the last page. We mainly want to know which findings a general manager would care about, and which are unrealistic for a real card business.</div>
+
+<div class="kpis">
+ <div class="kpi"><div class="l">Conversations analysed</div><div class="v">4,747</div><div class="d">phone, chat and email</div></div>
+ <div class="kpi"><div class="l">Weeks covered</div><div class="v">12</div><div class="d">7 Sep to 29 Nov 2026</div></div>
+ <div class="kpi"><div class="l">Incidents found</div><div class="v">13</div><div class="d">in 3 customer groups</div></div>
+ <div class="kpi"><div class="l">Private contacts a week</div><div class="v">286</div><div class="d">up from 174 at the start</div></div>
+</div>
+
+<ul class="caveat">
+ <li><b>The data is synthetic.</b> It does not describe real customers or real performance.</li>
+ <li>All counts are rough keyword matches on the transcripts. They show what a tool could surface; they are not facts about the bank.</li>
+ <li>Weeks are ISO weeks of 2026. Week 40 starts on 28 Sep.</li>
+</ul>
+
+<figure>
+ <figcaption><div class="t">Thirteen incidents in twelve weeks, four of them active in week 40</div>
+ <div class="s">Each bar spans the weeks an incident generated contacts. The number is the approximate contact count. Week 40 is shaded.</div></figcaption>
+ <svg viewBox="0 0 672 412" width="100%" role="img" aria-label="Timeline of thirteen incidents by week">
+<rect x="311.0" y="28" width="31.0" height="372" fill="#f3f3f3"/>
+<line x1="218.0" y1="28" x2="218.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="249.0" y1="28" x2="249.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="280.0" y1="28" x2="280.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="311.0" y1="28" x2="311.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="342.0" y1="28" x2="342.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="373.0" y1="28" x2="373.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="404.0" y1="28" x2="404.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="435.0" y1="28" x2="435.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="466.0" y1="28" x2="466.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="497.0" y1="28" x2="497.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="528.0" y1="28" x2="528.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="559.0" y1="28" x2="559.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="590.0" y1="28" x2="590.0" y2="400" stroke="#e7e7e7" stroke-width="1"/>
+<text x="233.5" y="22" text-anchor="middle" class="tick">37</text>
+<text x="264.5" y="22" text-anchor="middle" class="tick">38</text>
+<text x="295.5" y="22" text-anchor="middle" class="tick">39</text>
+<text x="326.5" y="22" text-anchor="middle" class="tick">40</text>
+<text x="357.5" y="22" text-anchor="middle" class="tick">41</text>
+<text x="388.5" y="22" text-anchor="middle" class="tick">42</text>
+<text x="419.5" y="22" text-anchor="middle" class="tick">43</text>
+<text x="450.5" y="22" text-anchor="middle" class="tick">44</text>
+<text x="481.5" y="22" text-anchor="middle" class="tick">45</text>
+<text x="512.5" y="22" text-anchor="middle" class="tick">46</text>
+<text x="543.5" y="22" text-anchor="middle" class="tick">47</text>
+<text x="574.5" y="22" text-anchor="middle" class="tick">48</text>
+<text x="206" y="22" text-anchor="end" class="tick">Week</text>
+<text x="0" y="46" class="grp">Private cardholders</text>
+<text x="206" y="70.5" text-anchor="end" class="lab">Annual-fee letter</text>
+<rect x="282.0" y="62.0" width="89.0" height="10" rx="4" fill="#257de0"/>
+<rect x="468.0" y="62.0" width="120.0" height="10" rx="4" fill="#257de0"/>
+<text x="596.0" y="70.5"><tspan class="val">~99</tspan></text>
+<text x="206" y="92.5" text-anchor="end" class="lab">App login loop (Android)</text>
+<rect x="313.0" y="84.0" width="89.0" height="10" rx="4" fill="#257de0"/>
+<text x="410.0" y="92.5"><tspan class="val">~75</tspan></text>
+<text x="206" y="114.5" text-anchor="end" class="lab">Renewed cards delayed</text>
+<rect x="375.0" y="106.0" width="120.0" height="10" rx="4" fill="#257de0"/>
+<text x="503.0" y="114.5"><tspan class="val">~94</tspan></text>
+<text x="206" y="136.5" text-anchor="end" class="lab">Phone scam</text>
+<rect x="406.0" y="128.0" width="182.0" height="10" rx="4" fill="#257de0"/>
+<text x="596.0" y="136.5"><tspan class="val">~75</tspan><tspan class="note"> · rising</tspan></text>
+<text x="206" y="158.5" text-anchor="end" class="lab">Minimum-payment notice</text>
+<rect x="437.0" y="150.0" width="151.0" height="10" rx="4" fill="#257de0"/>
+<text x="596.0" y="158.5"><tspan class="val">~72</tspan><tspan class="note"> · rising</tspan></text>
+<text x="206" y="180.5" text-anchor="end" class="lab">Black Week purchases interrupted</text>
+<rect x="530.0" y="172.0" width="58.0" height="10" rx="4" fill="#257de0"/>
+<text x="596.0" y="180.5"><tspan class="val">~54</tspan></text>
+<text x="206" y="202.5" text-anchor="end" class="lab">Temporary limit increase withdrawn</text>
+<rect x="530.0" y="194.0" width="27.0" height="10" rx="4" fill="#257de0"/>
+<text x="565.0" y="202.5"><tspan class="val">~16</tspan></text>
+<text x="0" y="228" class="grp">Corporate cardholders</text>
+<text x="206" y="252.5" text-anchor="end" class="lab">Deposits declined near card limit</text>
+<rect x="282.0" y="244.0" width="89.0" height="10" rx="4" fill="#257de0"/>
+<text x="379.0" y="252.5"><tspan class="val">~63</tspan></text>
+<text x="206" y="274.5" text-anchor="end" class="lab">Receipt upload fails (iPhone)</text>
+<rect x="406.0" y="266.0" width="58.0" height="10" rx="4" fill="#257de0"/>
+<text x="472.0" y="274.5"><tspan class="val">~28</tspan></text>
+<text x="0" y="300" class="grp">Corporate administrators and merchants</text>
+<text x="206" y="324.5" text-anchor="end" class="lab">KYC/AML update forms</text>
+<rect x="313.0" y="316.0" width="89.0" height="10" rx="4" fill="#257de0"/>
+<text x="410.0" y="324.5"><tspan class="val">~86</tspan></text>
+<text x="206" y="346.5" text-anchor="end" class="lab">Portal login codes missing</text>
+<rect x="375.0" y="338.0" width="58.0" height="10" rx="4" fill="#257de0"/>
+<text x="441.0" y="346.5"><tspan class="val">~9</tspan></text>
+<text x="206" y="368.5" text-anchor="end" class="lab">Billing-file version change</text>
+<rect x="468.0" y="360.0" width="120.0" height="10" rx="4" fill="#257de0"/>
+<text x="596.0" y="368.5"><tspan class="val">~51</tspan></text>
+<text x="206" y="390.5" text-anchor="end" class="lab">Merchant payout delays</text>
+<rect x="499.0" y="382.0" width="58.0" height="10" rx="4" fill="#257de0"/>
+<text x="565.0" y="390.5"><tspan class="val">~20</tspan></text>
+</svg>
+</figure>
+
+<div class="pb">
+<h2>The incidents in detail</h2>
+<table>
+<thead><tr><th>Weeks</th><th>Customers</th><th>What happened</th><th>Size and outcome</th></tr></thead>
+<tbody>
+<tr><td class='wk'>39–41, 45–48</td><td>Private</td><td>Letter about the annual fee rising (Gold 525 → 588 kr from 1 Nov). A second wave when the fee appears on the November invoice.</td><td>~99 contacts · satisfaction 2.9 of 5 · ~14 cancellations</td></tr>
+<tr><td class='wk'>40–42</td><td>Private</td><td>Spendwise 5.12.0 on Android: BankID login loops back to the start. Fixed in 5.12.1.</td><td>~75 contacts</td></tr>
+<tr><td class='wk'>42–45</td><td>Private</td><td>Renewed cards delayed at the card supplier, during autumn-break travel.</td><td>~94 contacts · 41% solved first time (normal 64%)</td></tr>
+<tr><td class='wk'>43–48, rising</td><td>Private</td><td>Phone scam: a fake “Eurocard security department” gets customers to approve BankID. Mostly customers aged 51+.</td><td>~75 contacts · ~23 had already approved</td></tr>
+<tr><td class='wk'>44–48, rising</td><td>Private</td><td>In-app notice that the minimum payment becomes 5% of the debt from 10 Dec. Every caller carries a balance.</td><td>~72 contacts · growing from 6 to 24 a week</td></tr>
+<tr><td class='wk'>47–48</td><td>Private</td><td>Black Week: purchases interrupted at the approval step.</td><td>~54 contacts</td></tr>
+<tr><td class='wk'>47</td><td>Private</td><td>Temporary credit-limit increases no longer offered; customers sent to a full application.</td><td>~16 contacts</td></tr>
+<tr><td class='wk'>39–41</td><td>Corporate cardholders</td><td>Hotel and car-hire deposits declined because the card is close to its limit.</td><td>~63 contacts · 24% solved first time</td></tr>
+<tr><td class='wk'>43–44</td><td>Corporate cardholders</td><td>AirPlus app 4.8.0: receipt uploads fail on iPhone. Fixed in 4.8.1.</td><td>~28 contacts</td></tr>
+<tr><td class='wk'>40–42</td><td>Corporate admins</td><td>KYC/AML update forms: BankID signing, deadlines, cards blocked when missed.</td><td>~86 contacts</td></tr>
+<tr><td class='wk'>42–43</td><td>Corporate admins</td><td>Portal login codes not arriving for international companies.</td><td>~9 contacts · a third escalated</td></tr>
+<tr><td class='wk'>45–48</td><td>Corporate admins</td><td>New billing-file version breaks customers’ import.</td><td>~51 contacts</td></tr>
+<tr><td class='wk'>46–47</td><td>Merchants</td><td>Payout delays.</td><td>~20 contacts · none solved first time · 35% escalated</td></tr>
+</tbody></table>
+
+<h2>Three things stand out</h2>
+<ul>
+ <li><b>Most incidents were started by the company itself:</b> letters, app releases, policy changes, forms.</li>
+ <li><b>The agent-chosen contact codes hide them.</b> The Black Week contacts are spread over four different codes.</li>
+ <li><b>Knowing is not the gap; acting is.</b> Agents called the login bug a “known fault” on day one, yet the chatbot and phone menu kept sending customers through for three more weeks.</li>
+</ul>
+</div>
+
+<div class="pb">
+<h2>Patterns outside the incidents</h2>
+<figure style="margin-top:4px">
+ <figcaption><div class="t">New agents solve far fewer contacts first time</div>
+ <div class="s">Share of contacts solved at first contact, overall and for the contact types with the most volume handled by new agents.</div></figcaption>
+ <div class="legend"><span><i style="background:#257de0"></i>Agents with under 6 months’ tenure</span><span><i style="background:#84b9f3"></i>All other agents</span></div>
+ <svg viewBox="0 0 672 188" width="100%" role="img" aria-label="Share of contacts solved first time, new versus experienced agents">
+<line x1="200.0" y1="22" x2="200.0" y2="182" stroke="#c2c2c2" stroke-width="1"/>
+<text x="200.0" y="16" text-anchor="middle" class="tick">0%</text>
+<line x1="285.0" y1="22" x2="285.0" y2="182" stroke="#e7e7e7" stroke-width="1"/>
+<text x="285.0" y="16" text-anchor="middle" class="tick">25%</text>
+<line x1="370.0" y1="22" x2="370.0" y2="182" stroke="#e7e7e7" stroke-width="1"/>
+<text x="370.0" y="16" text-anchor="middle" class="tick">50%</text>
+<line x1="455.0" y1="22" x2="455.0" y2="182" stroke="#e7e7e7" stroke-width="1"/>
+<text x="455.0" y="16" text-anchor="middle" class="tick">75%</text>
+<line x1="540.0" y1="22" x2="540.0" y2="182" stroke="#e7e7e7" stroke-width="1"/>
+<text x="540.0" y="16" text-anchor="middle" class="tick">100%</text>
+<text x="188" y="42.5" text-anchor="end" class="lab b">All contacts</text>
+<line x1="339.4" y1="39.0" x2="444.8" y2="39.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="444.8" cy="39.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="339.4" cy="39.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="42.5" class="val">41% <tspan class="note">vs</tspan> 72%</text>
+<text x="188" y="68.5" text-anchor="end" class="lab">Fraud and disputes (private)</text>
+<line x1="254.4" y1="65.0" x2="363.2" y2="65.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="363.2" cy="65.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="254.4" cy="65.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="68.5" class="val">16% <tspan class="note">vs</tspan> 48%</text>
+<text x="188" y="94.5" text-anchor="end" class="lab">Bonus (private)</text>
+<line x1="264.6" y1="91.0" x2="404.0" y2="91.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="404.0" cy="91.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="264.6" cy="91.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="94.5" class="val">19% <tspan class="note">vs</tspan> 60%</text>
+<text x="188" y="120.5" text-anchor="end" class="lab">Declined purchase (private)</text>
+<line x1="312.2" y1="117.0" x2="475.4" y2="117.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="475.4" cy="117.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="312.2" cy="117.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="120.5" class="val">33% <tspan class="note">vs</tspan> 81%</text>
+<text x="188" y="146.5" text-anchor="end" class="lab">Declined card (corporate)</text>
+<line x1="329.2" y1="143.0" x2="438.0" y2="143.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="438.0" cy="143.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="329.2" cy="143.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="146.5" class="val">38% <tspan class="note">vs</tspan> 70%</text>
+<text x="188" y="172.5" text-anchor="end" class="lab">Invoice (private)</text>
+<line x1="400.6" y1="169.0" x2="478.8" y2="169.0" stroke="#cce3fd" stroke-width="2" stroke-linecap="round"/>
+<circle cx="478.8" cy="169.0" r="5" fill="#84b9f3" stroke="#fff" stroke-width="2"/>
+<circle cx="400.6" cy="169.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="562" y="172.5" class="val">59% <tspan class="note">vs</tspan> 82%</text>
+</svg>
+</figure>
+<ol style="margin-top:12px">
+ <li><b>New agents resolve far less.</b> 41% solved first time against about 72% for others. The gap is widest on fraud and declined purchases.</li>
+ <li><b>The phone menu has no option for a declined purchase.</b> About 190 of the 317 private calls that pressed “other” were declined purchases.</li>
+ <li><b>Changes collided in week 40.</b> The fee letter, the Android release and the KYC forms landed together. Private phone wait went from about 4 minutes to over 7.</li>
+ <li><b>Customers asking for credit are turned away.</b> About 103 private customers asked for a higher limit, often at the point of need. Only half were resolved.</li>
+ <li><b>Complaints may be under-recorded.</b> About 75 transcripts contain complaint wording; 46 of those are coded as complaints. This is our weakest number.</li>
+</ol>
+
+<h2>What we plan to build</h2>
+<ul>
+ <li><b>An incident view</b> that detects issues from the transcripts and shows, for each one, the cost (hours, repeat contacts, satisfaction, cancellations), who is affected, and an owner.</li>
+ <li><b>A replay of the 12 weeks</b> showing when each incident could have been acted on, ending with what is coming: the 10 Dec minimum-payment change.</li>
+ <li><b>Drafted actions for a human to approve:</b> a known-fault message for the chatbot and phone menu, a scam warning for the targeted age group, a limit reminder before travel.</li>
+ <li><b>A short list of fixes that need no AI,</b> such as the phone-menu option and routing new agents away from fraud calls.</li>
+</ul>
+</div>
+
+<div class="pb">
+<h2>Questions for you</h2>
+<p class="sub" style="font-size:10pt">Short answers are fine. Write on the lines, or reply by message with the question number.</p>
+<ol class="q">
+<li>Which three findings would a general manager care about most?<div class="a"></div></li>
+<li>Which findings are unrealistic, or already solved in a real card business?<div class="a"></div></li>
+<li>Is “most incidents are caused by our own changes” a message the business would recognise, or would it land badly?<div class="a"></div></li>
+<li>Is there a shared calendar of planned letters, releases and policy changes today? Who owns it?<div class="a"></div></li>
+<li>Can the bank message customers proactively (scam warnings, limit reminders before travel)? What approval or compliance steps apply?<div class="a"></div></li>
+<li>When agents know about a fault, how does that reach the chatbot and phone menu today, and how long does it take?<div class="a"></div></li>
+<li>Is routing by agent experience realistic, or do staffing rules prevent it?<div class="a"></div></li>
+<li>How are complaints defined and recorded? Would under-recording be a real regulatory concern?<div class="a"></div></li>
+<li>What cost per contact or per agent hour should we use for the business case?<div class="a"></div></li>
+<li>Is anything missing that you would expect a tool like this to show?<div class="a"></div></li>
+</ol>
+<div class="foot">Prepared 28 Nov 2026. Based on the synthetic hackathon dataset (4,747 conversations, ISO weeks 37–48 of 2026). Counts are approximate.</div>
+</div>
+
+</div></body></html>
