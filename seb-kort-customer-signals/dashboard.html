@@ -280,30 +280,36 @@ const persona=$("persona").value;
 const week=$("week").value;
 const rows=data.filter(row=>!persona||row.persona===persona);
 const current=aggregate(rows.filter(row=>row.week===week));
+const goldMatched=window.__goldCsat&&window.__goldCsat.rows
+ ? window.__goldCsat.rows.filter(r=>r.week===week&&(!persona||r.persona===persona))
+ : null;
+const isGoldLive=Boolean(goldMatched);
 const counts={email:0,chat:0,phone:0};
-for(const row of evidenceRows){
- if(row.w===week&&(!persona||row.p===persona)&&Object.hasOwn(counts,row.c))counts[row.c]++;
+let touchpointsTotal=current.total;
+if(isGoldLive){
+ touchpointsTotal=goldMatched.reduce((s,r)=>s+r.total,0);
+ counts.email=goldMatched.reduce((s,r)=>s+r.email,0);
+ counts.chat=goldMatched.reduce((s,r)=>s+r.chat,0);
+ counts.phone=goldMatched.reduce((s,r)=>s+r.phone,0);
+}else{
+ for(const row of evidenceRows){
+  if(row.w===week&&(!persona||row.p===persona)&&Object.hasOwn(counts,row.c))counts[row.c]++;
+ }
 }
-const channels=[["Email",counts.email,"#176247"],["Chat",counts.chat,"#3874a0"],["Customer call",counts.phone,"#b66b24"]];
-const unclassified=current.total-counts.email-counts.chat-counts.phone;
+const channels=[["Email",counts.email,"#308800"],["Chat",counts.chat,"#0062bc"],["Customer call",counts.phone,"#45b400"]];
+const unclassified=touchpointsTotal-counts.email-counts.chat-counts.phone;
 if(unclassified>0)channels.push(["Other",unclassified,"#9aaea4"]);
 let stop=0;
 const slices=channels.filter(([,count])=>count>0).map(([,count,color])=>{
  const start=stop;
- stop+=share(count,current.total);
+ stop+=share(count,touchpointsTotal);
  return color+" "+start+"% "+stop+"%";
 });
 const chart=slices.length?"conic-gradient("+slices.join(",")+")":"#e9efed";
-const csatData=(()=>{
- if(!window.__goldCsat||!window.__goldCsat.rows)return {responded:current.responded,ratingSum:current.ratingSum,live:false};
- const matched=window.__goldCsat.rows.filter(r=>r.week===week&&(!persona||r.persona===persona));
- return {
-  responded:matched.reduce((s,r)=>s+r.responded,0),
-  ratingSum:matched.reduce((s,r)=>s+r.ratingSum,0),
-  live:true
- };
-})();
-$("kpis").innerHTML='<div class="panel touchpoint-card"><span class="kpi-label">Customer touchpoints</span><strong class="metric">'+fmt.format(current.total)+'</strong><div class="touchpoint-split"><div class="touchpoint-chart" style="background:'+chart+'" aria-hidden="true"></div><ul class="touchpoint-legend">'+channels.map(([label,count,color])=>'<li><span style="background:'+color+'" aria-hidden="true"></span>'+label+' <strong>'+fmt.format(count)+'</strong></li>').join("")+'</ul></div></div>'+
+const csatData=isGoldLive
+ ? {responded:goldMatched.reduce((s,r)=>s+r.responded,0),ratingSum:goldMatched.reduce((s,r)=>s+r.ratingSum,0),live:true}
+ : {responded:current.responded,ratingSum:current.ratingSum,live:false};
+$("kpis").innerHTML='<div class="panel touchpoint-card"><span class="kpi-label">Customer touchpoints'+(isGoldLive?'<span class="gold-pill">Live Gold</span>':'')+'</span><strong class="metric metric-seb-green">'+fmt.format(touchpointsTotal)+'</strong><div class="touchpoint-split"><div class="touchpoint-chart" style="background:'+chart+'" aria-hidden="true"></div><ul class="touchpoint-legend">'+channels.map(([label,count,color])=>'<li><span style="background:'+color+'" aria-hidden="true"></span>'+label+' <strong>'+fmt.format(count)+'</strong></li>').join("")+'</ul></div></div>'+
  '<div class="panel"><span class="kpi-label">Customer satisfaction'+(csatData.live?'<span class="gold-pill">Live Gold</span>':'')+'</span><strong class="metric metric-seb-green">'+(csatData.responded?(csatData.ratingSum/csatData.responded).toFixed(1)+" / 5":"-")+'</strong><small>'+fmt.format(csatData.responded)+' survey responses'+(csatData.live?' · team_seb.gold.customer_issues':'')+'</small></div>';
 const topics=Object.entries(current.topics).sort((a,b)=>b[1]-a[1]);
 

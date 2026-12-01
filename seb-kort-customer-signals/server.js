@@ -15,6 +15,7 @@ const GOLD_CSAT_SQL = `
       conversation_id,
       MAX(week_iso) AS week_iso,
       MAX(persona) AS persona,
+      MAX(LOWER(channel)) AS channel,
       MAX(csat_score) AS csat_score
     FROM team_seb.gold.customer_issues
     GROUP BY conversation_id
@@ -22,6 +23,10 @@ const GOLD_CSAT_SQL = `
   SELECT
     week_iso,
     persona,
+    COUNT(*) AS total_contacts,
+    SUM(CASE WHEN channel = 'email' THEN 1 ELSE 0 END) AS email_count,
+    SUM(CASE WHEN channel = 'chat' THEN 1 ELSE 0 END) AS chat_count,
+    SUM(CASE WHEN channel = 'phone' THEN 1 ELSE 0 END) AS phone_count,
     COUNT(csat_score) AS responded,
     COALESCE(SUM(csat_score), 0) AS rating_sum,
     SUM(CASE WHEN csat_score IN (1, 2) THEN 1 ELSE 0 END) AS low_count
@@ -99,13 +104,19 @@ async function fetchGoldCsat() {
     throw new Error(`SQL state ${body.status?.state}: ${body.status?.error?.message || "unknown"}`);
   }
 
-  const rows = (body.result?.data_array || []).map(([week, persona, responded, ratingSum, low]) => ({
-    week,
-    persona,
-    responded: Number(responded || 0),
-    ratingSum: Number(ratingSum || 0),
-    low: Number(low || 0)
-  }));
+  const rows = (body.result?.data_array || []).map(
+    ([week, persona, total, email, chat, phone, responded, ratingSum, low]) => ({
+      week,
+      persona,
+      total: Number(total || 0),
+      email: Number(email || 0),
+      chat: Number(chat || 0),
+      phone: Number(phone || 0),
+      responded: Number(responded || 0),
+      ratingSum: Number(ratingSum || 0),
+      low: Number(low || 0)
+    })
+  );
 
   const payload = {
     source: "team_seb.gold.customer_issues",
