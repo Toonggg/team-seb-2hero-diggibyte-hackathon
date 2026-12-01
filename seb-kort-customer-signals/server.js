@@ -36,6 +36,9 @@ const GOLD_CSAT_SQL = `
 
 let tokenCache = { token: null, expiresAt: 0 };
 let csatCache = { data: null, fetchedAt: 0 };
+const topicsCache = new Map();
+const ALLOWED_PERSONAS = new Set(["private_cardholder", "corporate_cardholder", "corporate_administrator"]);
+const WEEK_RE = /^\d{4}-W\d{2}$/;
 
 function normalizeHost(raw) {
   if (!raw) return "";
@@ -127,16 +130,152 @@ async function fetchGoldCsat() {
   return payload;
 }
 
+async function fetchGoldTopics(week, persona) {
+  const safeWeek = WEEK_RE.test(week || "") ? week : "";
+  const safePersona = ALLOWED_PERSONAS.has(persona || "") ? persona : "";
+  const cacheKey = `${safeWeek}|${safePersona}`;
+  const now = Date.now();
+  const cached = topicsCache.get(cacheKey);
+  if (cached && now - cached.fetchedAt < 60_000) {
+    return cached.data;
+  }
+
+  const host = normalizeHost(process.env.DATABRICKS_HOST);
+  if (!host) throw new Error("DATABRICKS_HOST not set");
+
+  const whereParts = [];
+  if (safeWeek) whereParts.push(`week_iso = '${safeWeek}'`);
+  if (safePersona) whereParts.push(`persona = '${safePersona}'`);
+  const whereClause = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+  const sql = `
+    WITH base AS (
+      SELECT
+        parent_name,
+        parent_definition,
+        child_name,
+        child_definition,
+        issue_id,
+        conversation_id,
+        issue_text,
+        LOWER(channel) AS channel,
+        persona,
+        csat_score,
+        week_iso
+      FROM team_seb.gold.customer_issues
+      ${whereClause}
+    ),
+    ranked AS (
+      SELECT
+        *,
+        ROW_NUMBER() OVER (PARTITION BY parent_name, child_name ORDER BY csat_score ASC NULLS LAST, conversation_id) AS rn
+      FROM base
+    )
+    SELECT
+      parent_name,
+      MAX(parent_definition) AS parent_definition,
+      child_name,
+      MAX(child_definition) AS child_definition,
+      COUNT(*) AS issue_count,
+      COUNT(DISTINCT conversation_id) AS conv_count,
+      TO_JSON(
+        COLLECT_LIST(
+          CASE WHEN rn <= 5 THEN NAMED_STRUCT(
+            'issue_id', issue_id,
+            'conversation_id', conversation_id,
+            'issue_text', issue_text,
+            'channel', channel,
+            'persona', persona,
+            'csat_score', csat_score,
+            'week_iso', week_iso
+          ) END
+        )
+      ) AS sample_issues_json
+    FROM ranked
+    GROUP BY parent_name, child_name
+    ORDER BY issue_count DESC
+  `;
+
+  const token = await getAccessToken(host);
+  const resp = await fetch(`${host}/api/2.0/sql/statements`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      warehouse_id: WAREHOUSE_ID,
+      statement: sql,
+      wait_timeout: "30s"
+    })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`SQL API error (${resp.status}): ${await resp.text()}`);
+  }
+  const body = await resp.json();
+  if (body.status?.state !== "SUCCEEDED") {
+    throw new Error(`SQL state ${body.status?.state}: ${body.status?.error?.message || "unknown"}`);
+  }
+
+  const byParent = new Map();
+  for (const row of body.result?.data_array || []) {
+    const [pName, pDef, cName, cDef, issueCount, convCount, issuesJson] = row;
+    const parentKey = pName || "Uncategorized";
+    if (!byParent.has(parentKey)) {
+      byParent.set(parentKey, {
+        name: parentKey,
+        definition: pDef || "",
+        issueCount: 0,
+        convCount: 0,
+        subtopics: []
+      });
+    }
+    const parent = byParent.get(parentKey);
+    const iCount = Number(issueCount || 0);
+    const cCount = Number(convCount || 0);
+    parent.issueCount += iCount;
+    parent.convCount += cCount;
+
+    let issues = [];
+    try {
+      issues = (JSON.parse(issuesJson || "[]") || []).filter(Boolean);
+    } catch {}
+
+    parent.subtopics.push({
+      name: cName || "General",
+      definition: cDef || "",
+      issueCount: iCount,
+      convCount: cCount,
+      issues
+    });
+  }
+
+  const topics = [...byParent.values()]
+    .sort((a, b) => b.issueCount - a.issueCount)
+    .map(p => ({
+      ...p,
+      subtopics: p.subtopics.sort((a, b) => b.issueCount - a.issueCount)
+    }));
+
+  const payload = { week: safeWeek, persona: safePersona, topics };
+  topicsCache.set(cacheKey, { data: payload, fetchedAt: now });
+  return payload;
+}
+
 http.createServer(async (request, response) => {
-  const route = request.url.split("?")[0];
+  const parsedUrl = new URL(request.url, "http://localhost");
+  const route = parsedUrl.pathname;
   if (!["GET", "HEAD"].includes(request.method)) {
     response.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
 
-  if (route === "/api/gold-csat") {
+  if (route === "/api/gold-csat" || route === "/api/gold-topics") {
     try {
-      const payload = await fetchGoldCsat();
+      const payload = route === "/api/gold-csat"
+        ? await fetchGoldCsat()
+        : await fetchGoldTopics(parsedUrl.searchParams.get("week"), parsedUrl.searchParams.get("persona"));
       const body = Buffer.from(JSON.stringify(payload), "utf-8");
       response.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
