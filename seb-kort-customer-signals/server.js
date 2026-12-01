@@ -8,13 +8,141 @@ const pages = new Map([
   ["/sample-call.wav", fs.readFileSync(path.join(__dirname, "sample-call.wav"))]
 ]);
 
-http.createServer((request, response) => {
+const WAREHOUSE_ID = process.env.DATABRICKS_WAREHOUSE_ID || "cdf8b3f1834fe4fb";
+const GOLD_CSAT_SQL = `
+  WITH conv AS (
+    SELECT
+      conversation_id,
+      MAX(week_iso) AS week_iso,
+      MAX(persona) AS persona,
+      MAX(csat_score) AS csat_score
+    FROM team_seb.gold.customer_issues
+    GROUP BY conversation_id
+  )
+  SELECT
+    week_iso,
+    persona,
+    COUNT(csat_score) AS responded,
+    COALESCE(SUM(csat_score), 0) AS rating_sum,
+    SUM(CASE WHEN csat_score IN (1, 2) THEN 1 ELSE 0 END) AS low_count
+  FROM conv
+  GROUP BY week_iso, persona
+`;
+
+let tokenCache = { token: null, expiresAt: 0 };
+let csatCache = { data: null, fetchedAt: 0 };
+
+function normalizeHost(raw) {
+  if (!raw) return "";
+  return raw.startsWith("http") ? raw.replace(/\/+$/, "") : `https://${raw.replace(/\/+$/, "")}`;
+}
+
+async function getAccessToken(host) {
+  if (process.env.DATABRICKS_TOKEN) return process.env.DATABRICKS_TOKEN;
+  const now = Date.now();
+  if (tokenCache.token && now < tokenCache.expiresAt) return tokenCache.token;
+
+  const clientId = process.env.DATABRICKS_CLIENT_ID;
+  const clientSecret = process.env.DATABRICKS_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error("Missing DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET");
+  }
+
+  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const resp = await fetch(`${host}/oidc/v1/token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${basic}`,
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: "grant_type=client_credentials&scope=all-apis"
+  });
+  if (!resp.ok) {
+    throw new Error(`OAuth token error (${resp.status}): ${await resp.text()}`);
+  }
+  const json = await resp.json();
+  tokenCache = {
+    token: json.access_token,
+    expiresAt: now + Math.max(60, (json.expires_in || 3600) - 60) * 1000
+  };
+  return tokenCache.token;
+}
+
+async function fetchGoldCsat() {
+  const now = Date.now();
+  if (csatCache.data && now - csatCache.fetchedAt < 60_000) {
+    return csatCache.data;
+  }
+
+  const host = normalizeHost(process.env.DATABRICKS_HOST);
+  if (!host) throw new Error("DATABRICKS_HOST not set");
+
+  const token = await getAccessToken(host);
+  const resp = await fetch(`${host}/api/2.0/sql/statements`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      warehouse_id: WAREHOUSE_ID,
+      statement: GOLD_CSAT_SQL,
+      wait_timeout: "30s"
+    })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`SQL API error (${resp.status}): ${await resp.text()}`);
+  }
+  const body = await resp.json();
+  if (body.status?.state !== "SUCCEEDED") {
+    throw new Error(`SQL state ${body.status?.state}: ${body.status?.error?.message || "unknown"}`);
+  }
+
+  const rows = (body.result?.data_array || []).map(([week, persona, responded, ratingSum, low]) => ({
+    week,
+    persona,
+    responded: Number(responded || 0),
+    ratingSum: Number(ratingSum || 0),
+    low: Number(low || 0)
+  }));
+
+  const payload = {
+    source: "team_seb.gold.customer_issues",
+    fetchedAt: new Date().toISOString(),
+    rows
+  };
+  csatCache = { data: payload, fetchedAt: now };
+  return payload;
+}
+
+http.createServer(async (request, response) => {
   const route = request.url.split("?")[0];
-  const page = pages.get(route);
   if (!["GET", "HEAD"].includes(request.method)) {
     response.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
+
+  if (route === "/api/gold-csat") {
+    try {
+      const payload = await fetchGoldCsat();
+      const body = Buffer.from(JSON.stringify(payload), "utf-8");
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Length": body.length
+      }).end(request.method === "HEAD" ? undefined : body);
+    } catch (err) {
+      const body = Buffer.from(JSON.stringify({ error: err.message }), "utf-8");
+      response.writeHead(502, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": body.length
+      }).end(request.method === "HEAD" ? undefined : body);
+    }
+    return;
+  }
+
+  const page = pages.get(route);
   if (!page) {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Page not found");
     return;
