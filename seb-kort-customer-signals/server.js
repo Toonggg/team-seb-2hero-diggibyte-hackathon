@@ -37,6 +37,7 @@ const GOLD_CSAT_SQL = `
 let tokenCache = { token: null, expiresAt: 0 };
 let csatCache = { data: null, fetchedAt: 0 };
 const topicsCache = new Map();
+const signalsCache = new Map();
 const ALLOWED_PERSONAS = new Set(["private_cardholder", "corporate_cardholder", "corporate_administrator"]);
 const WEEK_RE = /^\d{4}-W\d{2}$/;
 
@@ -274,6 +275,175 @@ async function fetchGoldTopics(week, persona) {
   return payload;
 }
 
+async function fetchGoldSignals(week, persona) {
+  const safeWeek = WEEK_RE.test(week || "") ? week : "";
+  const safePersona = ALLOWED_PERSONAS.has(persona || "") ? persona : "";
+  const cacheKey = `${safeWeek}|${safePersona}`;
+  const now = Date.now();
+  const cached = signalsCache.get(cacheKey);
+  if (cached && now - cached.fetchedAt < 60_000) {
+    return cached.data;
+  }
+
+  const host = normalizeHost(process.env.DATABRICKS_HOST);
+  if (!host) throw new Error("DATABRICKS_HOST not set");
+
+  const whereParts = [];
+  if (safeWeek) whereParts.push(`s.week_iso = '${safeWeek}'`);
+  if (safePersona) whereParts.push(`s.persona = '${safePersona}'`);
+  const whereClause = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+  const sql = `
+    WITH sigs AS (
+      SELECT
+        s.week_iso,
+        s.weekly_rank,
+        s.persona,
+        s.parent_id,
+        s.parent_name,
+        s.child_id,
+        s.child_name,
+        s.issue_count,
+        s.conversation_count,
+        s.signal_title,
+        s.customer_need,
+        s.evidence_summary,
+        s.suggested_feature,
+        s.suggestion_rationale,
+        s.supporting_issue_ids
+      FROM team_seb.gold.weekly_customer_signals s
+      ${whereClause}
+    ),
+    joined AS (
+      SELECT
+        s.week_iso,
+        s.weekly_rank,
+        s.persona,
+        s.parent_id,
+        s.parent_name,
+        s.child_id,
+        s.child_name,
+        s.issue_count,
+        s.conversation_count,
+        s.signal_title,
+        s.customer_need,
+        s.evidence_summary,
+        s.suggested_feature,
+        s.suggestion_rationale,
+        i.issue_id,
+        i.conversation_id,
+        i.issue_text,
+        LOWER(i.channel) AS channel,
+        i.csat_score,
+        COALESCE(i.customer_id, i.cardholder_id, i.company_id, i.conversation_id) AS entity_key,
+        SUBSTRING(
+          ARRAY_JOIN(
+            TRANSFORM(i.evidence, e -> CONCAT(UPPER(COALESCE(e.role, 'TURN')), ': ', COALESCE(e.text, ''))),
+            '\n\n'
+          ),
+          1,
+          1200
+        ) AS evidence_text,
+        ROW_NUMBER() OVER (
+          PARTITION BY s.week_iso, s.persona, s.child_id, s.signal_title
+          ORDER BY i.csat_score ASC NULLS LAST, i.conversation_id
+        ) AS rn
+      FROM sigs s
+      LEFT JOIN team_seb.gold.customer_issues i
+        ON ARRAY_CONTAINS(s.supporting_issue_ids, i.issue_id)
+    )
+    SELECT
+      week_iso,
+      weekly_rank,
+      persona,
+      parent_name,
+      child_id,
+      child_name,
+      issue_count,
+      conversation_count,
+      signal_title,
+      customer_need,
+      evidence_summary,
+      suggested_feature,
+      suggestion_rationale,
+      TO_JSON(
+        COLLECT_LIST(
+          CASE WHEN issue_id IS NOT NULL AND rn <= 6 THEN NAMED_STRUCT(
+            'issue_id', issue_id,
+            'conversation_id', conversation_id,
+            'issue_text', issue_text,
+            'evidence_text', evidence_text,
+            'entity_key', entity_key,
+            'channel', channel,
+            'persona', persona,
+            'csat_score', csat_score,
+            'week_iso', week_iso
+          ) END
+        )
+      ) AS evidence_json
+    FROM joined
+    GROUP BY
+      week_iso, weekly_rank, persona, parent_name, child_id, child_name,
+      issue_count, conversation_count, signal_title, customer_need,
+      evidence_summary, suggested_feature, suggestion_rationale
+    ORDER BY weekly_rank ASC, issue_count DESC
+  `;
+
+  const token = await getAccessToken(host);
+  const resp = await fetch(`${host}/api/2.0/sql/statements`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      warehouse_id: WAREHOUSE_ID,
+      statement: sql,
+      wait_timeout: "30s"
+    })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`SQL API error (${resp.status}): ${await resp.text()}`);
+  }
+  const body = await resp.json();
+  if (body.status?.state !== "SUCCEEDED") {
+    throw new Error(`SQL state ${body.status?.state}: ${body.status?.error?.message || "unknown"}`);
+  }
+
+  const signals = (body.result?.data_array || []).map(row => {
+    const [
+      weekIso, weeklyRank, p, parentName, childId, childName,
+      issueCount, convCount, signalTitle, customerNeed,
+      evidenceSummary, suggestedFeature, suggestionRationale, evJson
+    ] = row;
+    let evidenceRows = [];
+    try {
+      evidenceRows = (JSON.parse(evJson || "[]") || []).filter(Boolean);
+    } catch {}
+    return {
+      id: `gold_signal:${weekIso}:${p}:${childId || weeklyRank}`,
+      week_iso: weekIso,
+      weekly_rank: Number(weeklyRank || 0),
+      persona: p,
+      parent_name: parentName || "",
+      child_name: childName || "",
+      issue_count: Number(issueCount || 0),
+      conversation_count: Number(convCount || 0),
+      signal_title: signalTitle || childName || parentName || "Customer signal",
+      customer_need: customerNeed || "",
+      evidence_summary: evidenceSummary || "",
+      suggested_feature: suggestedFeature || "",
+      suggestion_rationale: suggestionRationale || "",
+      evidence_rows: evidenceRows
+    };
+  });
+
+  const payload = { week: safeWeek, persona: safePersona, signals };
+  signalsCache.set(cacheKey, { data: payload, fetchedAt: now });
+  return payload;
+}
+
 http.createServer(async (request, response) => {
   const parsedUrl = new URL(request.url, "http://localhost");
   const route = parsedUrl.pathname;
@@ -282,11 +452,13 @@ http.createServer(async (request, response) => {
     return;
   }
 
-  if (route === "/api/gold-csat" || route === "/api/gold-topics") {
+  if (route === "/api/gold-csat" || route === "/api/gold-topics" || route === "/api/gold-signals") {
     try {
       const payload = route === "/api/gold-csat"
         ? await fetchGoldCsat()
-        : await fetchGoldTopics(parsedUrl.searchParams.get("week"), parsedUrl.searchParams.get("persona"));
+        : route === "/api/gold-topics"
+          ? await fetchGoldTopics(parsedUrl.searchParams.get("week"), parsedUrl.searchParams.get("persona"))
+          : await fetchGoldSignals(parsedUrl.searchParams.get("week"), parsedUrl.searchParams.get("persona"));
       const body = Buffer.from(JSON.stringify(payload), "utf-8");
       response.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
