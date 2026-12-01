@@ -328,10 +328,25 @@ if(goldTopicsPayload&&Array.isArray(goldTopicsPayload.topics)&&goldTopicsPayload
  const maxIssues=gTop[0].issueCount||1;
  $("topics").replaceChildren();
  gTop.forEach((topic,i)=>{
-  const allLinked=topic.subtopics.flatMap(st=>st.issues.map(iss=>({
-   id:iss.conversation_id,w:iss.week_iso||week,c:iss.channel||"chat",p:iss.persona||persona,k:iss.conversation_id,
-   x:iss.issue_text+(iss.csat_score!=null?" (CSAT: "+iss.csat_score+"/5)":"")
-  })));
+  const seenConv=new Set();
+  const allLinked=[];
+  for(const st of topic.subtopics){
+   for(const iss of (st.issues||[])){
+    const dedupKey=(iss.conversation_id||"")+"|"+(iss.issue_id||"");
+    if(seenConv.has(dedupKey))continue;
+    seenConv.add(dedupKey);
+    const header="Sub-topic: "+st.name+"\nIssue: "+(iss.issue_text||"")+(iss.csat_score!=null?" (CSAT: "+iss.csat_score+"/5)":"");
+    const body=iss.evidence_text?header+"\n\n"+iss.evidence_text:header;
+    allLinked.push({
+     id:iss.conversation_id,
+     w:iss.week_iso||week,
+     c:iss.channel||"chat",
+     p:iss.persona||persona,
+     k:iss.entity_key||iss.conversation_id,
+     x:body
+    });
+   }
+  }
   const id=JSON.stringify([topic.name,week,persona]);
   topicFindings.set(id,{
    id,title:topic.name,person:personas[persona]||"All customer segments",area:topic.name,
@@ -436,8 +451,8 @@ if(goldTopicsPayload&&Array.isArray(goldTopicsPayload.topics)&&goldTopicsPayload
     w:iss.week_iso||week,
     c:iss.channel||"chat",
     p:iss.persona||persona,
-    k:iss.conversation_id,
-    x:iss.issue_text+(iss.csat_score!=null?" (CSAT: "+iss.csat_score+"/5)":"")
+    k:iss.entity_key||iss.conversation_id,
+    x:(iss.issue_text+(iss.csat_score!=null?" (CSAT: "+iss.csat_score+"/5)":""))+(iss.evidence_text?"\n\n"+iss.evidence_text:"")
    }]
   });
   const rec=document.createElement("div");rec.className="record";

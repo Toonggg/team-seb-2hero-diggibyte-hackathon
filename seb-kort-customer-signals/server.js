@@ -158,6 +158,15 @@ async function fetchGoldTopics(week, persona) {
         issue_id,
         conversation_id,
         issue_text,
+        SUBSTRING(
+          ARRAY_JOIN(
+            TRANSFORM(evidence, e -> CONCAT(UPPER(COALESCE(e.role, 'TURN')), ': ', COALESCE(e.text, ''))),
+            '\n\n'
+          ),
+          1,
+          1200
+        ) AS evidence_text,
+        COALESCE(customer_id, cardholder_id, company_id, conversation_id) AS entity_key,
         LOWER(channel) AS channel,
         persona,
         csat_score,
@@ -184,6 +193,8 @@ async function fetchGoldTopics(week, persona) {
             'issue_id', issue_id,
             'conversation_id', conversation_id,
             'issue_text', issue_text,
+            'evidence_text', evidence_text,
+            'entity_key', entity_key,
             'channel', channel,
             'persona', persona,
             'csat_score', csat_score,
