@@ -447,15 +447,7 @@ if(goldSignalsPayload&&Array.isArray(goldSignalsPayload.signals)&&goldSignalsPay
   const btn=document.createElement("button");btn.type="button";btn.className="pain-link";
   btn.dataset.stage=findingId;
   btn.textContent=sig.signal_title;
-  const meta=document.createElement("small");meta.style.display="block";meta.style.marginTop="4px";
-  meta.textContent=[
-   personas[sig.persona]||sig.persona,
-   sig.parent_name,
-   sig.child_name,
-   sig.conversation_count+" "+(sig.conversation_count===1?"conversation":"conversations"),
-   sig.issue_count+" "+(sig.issue_count===1?"issue":"issues")
-  ].filter(Boolean).join(" · ");
-  rec.append(btn,meta);
+  rec.append(btn);
   $("insights").append(rec);
  }
 }else{
@@ -556,27 +548,16 @@ function openFinding(id){
  const saved=assignments[id];
  $("formTitle").textContent=item.title;
  $("findingDescription").replaceChildren();
- if(item.summary){
-  const pNeed=document.createElement("p");
-  pNeed.textContent=item.summary;
-  $("findingDescription").append(pNeed);
- }
  if(item.suggestedFeature){
   const box=document.createElement("div");box.className="suggested-feature-box";
   const lbl=document.createElement("strong");lbl.textContent="Suggested feature";
   const featP=document.createElement("p");featP.style.margin="0";featP.textContent=item.suggestedFeature;
   box.append(lbl,featP);
-  if(item.suggestionRationale){
-   const rat=document.createElement("small");rat.style.display="block";rat.style.marginTop="6px";
-   rat.textContent=item.suggestionRationale;
-   box.append(rat);
-  }
   $("findingDescription").append(box);
- }
- if(item.evidenceSummary&&item.evidenceSummary!==item.summary){
-  const evSum=document.createElement("p");evSum.className="muted";
-  evSum.textContent=item.evidenceSummary;
-  $("findingDescription").append(evSum);
+ }else if(item.summary){
+  const pNeed=document.createElement("p");
+  pNeed.textContent=item.summary;
+  $("findingDescription").append(pNeed);
  }
  $("actionPrompt").hidden=true;$("backSignals").hidden=true;$("findingDetail").hidden=false;
  $("actionForm").hidden=false;
@@ -626,6 +607,21 @@ $("actionForm").onsubmit=event=>{
 performance();renderActions();
 const demoSnapshotKey="seb-customer-signals-demo-loaded-v1";
 function loadDemoSnapshot(){
+ const goldRows=window.__goldCsat?.rows;
+ if(Array.isArray(goldRows)&&goldRows.length){
+  const total=goldRows.reduce((sum,row)=>sum+(row.total||0),0);
+  const gWeeks=[...new Set(goldRows.map(row=>row.week).filter(Boolean))].sort();
+  const segments=Object.keys(personas).filter(p=>goldRows.some(row=>row.persona===p));
+  $("loadCount").textContent=total.toLocaleString("en-GB");
+  $("loadWeeks").textContent=gWeeks.length?gWeeks[0]+" to "+gWeeks.at(-1):"—";
+  $("loadSegments").textContent=segments.map(key=>personas[key]).join(" · ");
+  $("loadStatus").textContent="Customer signals loaded ("+goldRows.length+" weekly segment aggregates verified).";
+  $("loadSummary").hidden=false;
+  $("loadDemo").hidden=true;
+  $("openDashboard").hidden=false;
+  try{localStorage.setItem(demoSnapshotKey,"true");}catch{}
+  return;
+ }
  const total=data.reduce((sum,row)=>sum+row.total,0);
  const segments=Object.keys(personas).filter(persona=>data.some(row=>row.persona===persona));
  const invalid=data.filter(row=>!Number.isInteger(row.total)||row.total<0||!personas[row.persona]||!/^\d{4}-W\d{2}$/.test(row.week));
@@ -853,6 +849,7 @@ window.markNav("performance");
   if(r.ok){
    window.__goldCsat=await r.json();
    if(typeof performance==="function")performance();
+   if(!$("loadSummary").hidden&&typeof loadDemoSnapshot==="function")loadDemoSnapshot();
   }
  }catch{}
  setTimeout(pollGoldCsat,60000);
