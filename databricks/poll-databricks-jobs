@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Poll active Databricks job runs (and optionally recent Unity Catalog table writes).
+
+Usage:
+  ./poll-databricks-jobs
+  ./poll-databricks-jobs --once
+  ./poll-databricks-jobs --profile diggibyte --interval 15
+  ./poll-databricks-jobs --job-id 1061042455825140
+  ./poll-databricks-jobs --no-tables
+"""
+
+import argparse
+import datetime
+import json
+import shutil
+import subprocess
+import sys
+import time
+from typing import Any, Optional
+
+
+def run_databricks_cli(args: list[str], profile: Optional[str]) -> Any:
+    cmd = ["databricks", *args, "--output", "json"]
+    if profile:
+        cmd.extend(["--profile", profile])
+
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        err = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        raise RuntimeError(f"Command failed ({' '.join(cmd)}): {err}")
+
+    stdout = proc.stdout.strip()
+    if not stdout:
+        return []
+    return json.loads(stdout)
+
+
+def format_ms_timestamp(ms: Optional[int]) -> str:
+    if not ms:
+        return "-"
+    dt = datetime.datetime.fromtimestamp(ms / 1000).astimezone()
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def format_duration(start_ms: Optional[int], end_ms: Optional[int] = None) -> str:
+    if not start_ms:
+        return "-"
+    now_ms = end_ms if end_ms else int(time.time() * 1000)
+    secs = max(0, (now_ms - start_ms) // 1000)
+    hours, rem = divmod(secs, 3600)
+    mins, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h {mins:02d}m {secs:02d}s"
+    if mins:
+        return f"{mins}m {secs:02d}s"
+    return f"{secs}s"
+
+
+def fetch_job_runs(
+    profile: Optional[str],
+    active_only: bool,
+    job_id: Optional[str],
+    limit: int,
+) -> list[dict[str, Any]]:
+    args = ["jobs", "list-runs", "--limit", str(limit)]
+    if active_only:
+        args.append("--active-only")
+    if job_id:
+        args.extend(["--job-id", str(job_id)])
+    data = run_databricks_cli(args, profile)
+    if isinstance(data, dict):
+        return data.get("runs", [])
+    return data if isinstance(data, list) else []
+
+
+def fetch_recent_table_activity(
+    profile: Optional[str],
+    catalog: str,
+    schema: str,
+    window_mins: int,
+) -> list[dict[str, Any]]:
+    data = run_databricks_cli(["tables", "list", catalog, schema], profile)
+    if not isinstance(data, list):
+        return []
+
+    cutoff_ms = int((time.time() - window_mins * 60) * 1000)
+    recent: list[dict[str, Any]] = []
+    for table in data:
+        props = table.get("properties") or {}
+        last_commit_raw = props.get("delta.lastCommitTimestamp")
+        last_commit_ms = int(last_commit_raw) if last_commit_raw else None
+        updated_at_ms = table.get("updated_at")
+        ts = last_commit_ms or updated_at_ms
+        if ts and ts >= cutoff_ms:
+            recent.append(
+                {
+                    "table": table.get("full_name", table.get("name", "?")),
+                    "last_commit_ms": ts,
+                    "updated_by": table.get("updated_by", "-"),
+                }
+            )
+    recent.sort(key=lambda r: r["last_commit_ms"], reverse=True)
+    return recent
+
+
+def print_poll_report(
+    runs: list[dict[str, Any]],
+    recent_tables: Optional[list[dict[str, Any]]],
+    catalog: str,
+    schema: str,
+    window_mins: int,
+) -> None:
+    now_str = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    print(f"\n=== Databricks Poll @ {now_str} ===")
+
+    if not runs:
+        print("Job runs: none active/visible.")
+    else:
+        print(f"Job runs ({len(runs)}):")
+        for r in runs:
+            state = r.get("state") or {}
+            life_cycle = state.get("life_cycle_state", "UNKNOWN")
+            result_state = state.get("result_state")
+            state_str = f"{life_cycle}/{result_state}" if result_state else life_cycle
+            start_ms = r.get("start_time")
+            end_ms = r.get("end_time")
+            run_id = r.get("run_id", "-")
+            job_id = r.get("job_id", "-")
+            name = r.get("run_name", "(unnamed)")
+            creator = r.get("creator_user_name", "-")
+            url = r.get("run_page_url", "")
+            print(
+                f"  - run_id={run_id} job_id={job_id} [{state_str}] "
+                f"name={name!r} creator={creator} "
+                f"started={format_ms_timestamp(start_ms)} "
+                f"elapsed={format_duration(start_ms, end_ms)}"
+            )
+            if url:
+                print(f"    url: {url}")
+
+    if recent_tables is not None:
+        if not recent_tables:
+            print(f"Recent writes in {catalog}.{schema} (last {window_mins}m): none.")
+        else:
+            print(
+                f"Recent writes in {catalog}.{schema} "
+                f"(last {window_mins}m, {len(recent_tables)} tables):"
+            )
+            for t in recent_tables:
+                print(
+                    f"  - {t['table']} | "
+                    f"last_commit={format_ms_timestamp(t['last_commit_ms'])} "
+                    f"by {t['updated_by']}"
+                )
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Poll running Databricks jobs (and optional Unity Catalog table writes)."
+    )
+    parser.add_argument(
+        "--profile",
+        default="diggibyte",
+        help="Databricks CLI profile from ~/.databrickscfg (default: diggibyte)",
+    )
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=30,
+        help="Polling interval in seconds (default: 30)",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Poll once and exit",
+    )
+    parser.add_argument(
+        "--job-id",
+        default=None,
+        help="Filter runs to a specific Databricks job ID",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=25,
+        help="Maximum number of runs to return per poll (default: 25)",
+    )
+    parser.add_argument(
+        "--include-completed",
+        action="store_true",
+        help="Include recent completed runs instead of only active runs",
+    )
+    parser.add_argument(
+        "--no-tables",
+        action="store_true",
+        help="Skip checking recent Unity Catalog table commits",
+    )
+    parser.add_argument(
+        "--catalog",
+        default="team_seb",
+        help="Unity Catalog name for table write checks (default: team_seb)",
+    )
+    parser.add_argument(
+        "--schema",
+        default="silver",
+        help="Schema name for table write checks (default: silver)",
+    )
+    parser.add_argument(
+        "--active-window-mins",
+        type=int,
+        default=10,
+        help="Lookback window in minutes for recent table writes (default: 10)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output each poll as JSON",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+
+    if not shutil.which("databricks"):
+        print("Error: 'databricks' CLI not found on PATH.", file=sys.stderr)
+        return 1
+
+    try:
+        while True:
+            try:
+                runs = fetch_job_runs(
+                    profile=args.profile,
+                    active_only=not args.include_completed,
+                    job_id=args.job_id,
+                    limit=args.limit,
+                )
+                recent_tables = (
+                    None
+                    if args.no_tables
+                    else fetch_recent_table_activity(
+                        profile=args.profile,
+                        catalog=args.catalog,
+                        schema=args.schema,
+                        window_mins=args.active_window_mins,
+                    )
+                )
+
+                if args.json:
+                    payload = {
+                        "timestamp": datetime.datetime.now().astimezone().isoformat(),
+                        "runs": runs,
+                        "recent_tables": recent_tables,
+                    }
+                    print(json.dumps(payload), flush=True)
+                else:
+                    print_poll_report(
+                        runs=runs,
+                        recent_tables=recent_tables,
+                        catalog=args.catalog,
+                        schema=args.schema,
+                        window_mins=args.active_window_mins,
+                    )
+                    sys.stdout.flush()
+            except Exception as exc:
+                print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
+                if args.once:
+                    return 1
+
+            if args.once:
+                return 0
+            time.sleep(max(1, args.interval))
+    except KeyboardInterrupt:
+        print("\nStopped polling.")
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

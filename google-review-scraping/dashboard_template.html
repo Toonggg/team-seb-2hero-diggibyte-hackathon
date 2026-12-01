@@ -103,6 +103,99 @@
 
     .ski-pill strong { color: var(--text); }
 
+    /* Fuzzy Review Term Filter Bar */
+    .term-filter-card {
+      margin-bottom: 20px;
+      padding: 16px 20px;
+    }
+
+    .term-filter-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .term-filter-top h2 {
+      margin: 0;
+      font-size: 0.96rem;
+    }
+
+    .term-chips {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .term-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .term-chip:hover {
+      background: var(--surface-muted);
+      border-color: var(--seb-green);
+    }
+
+    .term-chip[aria-pressed="true"] {
+      background: var(--seb-green);
+      border-color: var(--seb-green);
+      color: #ffffff;
+    }
+
+    .term-chip-count {
+      font-size: 0.74rem;
+      opacity: 0.8;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .term-custom-input {
+      font: inherit;
+      font-size: 0.82rem;
+      padding: 6px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      min-width: 190px;
+    }
+
+    .term-clear-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--text-muted);
+      padding: 6px 11px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .term-clear-btn:hover { color: var(--text); border-color: var(--text-muted); }
+
+    .term-status {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .term-status strong { color: var(--seb-green); }
+
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -942,6 +1035,25 @@
       </div>
     </header>
 
+    <section class="card term-filter-card" aria-label="Fuzzy review term filter">
+      <div class="term-filter-top">
+        <h2>Review Term Filter <span style="font-weight:400; color:var(--text-muted); font-size:0.82rem;">(fuzzy typo-tolerant match &middot; recalculates all scores live)</span></h2>
+        <div class="seg-group" role="group" aria-label="Term filter mode">
+          <button type="button" id="term-mode-include" aria-pressed="true">Only matching</button>
+          <button type="button" id="term-mode-exclude" aria-pressed="false">Remove matching</button>
+        </div>
+      </div>
+      <div class="term-chips" id="term-chips">
+        <button type="button" class="term-chip" data-term-id="eurocard" aria-pressed="false">Eurocard <span class="term-chip-count"></span></button>
+        <button type="button" class="term-chip" data-term-id="spendwise" aria-pressed="false">Spendwise <span class="term-chip-count"></span></button>
+        <button type="button" class="term-chip" data-term-id="sas_mc" aria-pressed="false">SAS EuroBonus Mastercard <span class="term-chip-count"></span></button>
+        <button type="button" class="term-chip" data-term-id="airplus" aria-pressed="false">AirPlus <span class="term-chip-count"></span></button>
+        <input id="custom-term-input" class="term-custom-input" type="search" placeholder="+ Custom terms (comma-separated)..." aria-label="Custom fuzzy filter terms" />
+        <button type="button" class="term-clear-btn" id="term-clear-btn">Clear terms</button>
+      </div>
+      <div class="term-status" id="term-status">No review term filter active — showing all sampled reviews and overall Google scores.</div>
+    </section>
+
     <section class="kpi-grid" aria-label="Key metrics">
       <div class="card">
         <div class="kpi-label">Locations Tracked</div>
@@ -1134,86 +1246,192 @@
   <script>
     const DATA = window.SEB_DATA || JSON.parse(document.getElementById('seb-data').textContent);
     const locations = DATA.locations;
-    const reviewsByPlace = new Map();
-    for (const r of DATA.reviews) {
-      if (!reviewsByPlace.has(r.place_id)) reviewsByPlace.set(r.place_id, []);
-      reviewsByPlace.get(r.place_id).push(r);
+    const allReviews = DATA.reviews;
+
+    // Preserve original baseline metrics on each location so clearing the term filter restores them
+    for (const loc of locations) {
+      loc._origRating = loc.google_avg_rating;
+      loc._origSent = loc.avg_sentiment_score;
+      loc._origPos = loc.positive_reviews;
+      loc._origNeu = loc.neutral_reviews;
+      loc._origNeg = loc.negative_reviews;
+      loc._origTotal = loc.google_total_reviews;
     }
 
-    // --- KPIs ---
-    const ratedLocs = locations.filter(l => l.google_avg_rating !== '');
-    const avgRating = ratedLocs.reduce((s, l) => s + Number(l.google_avg_rating), 0) / ratedLocs.length;
-    const totalGoogleReviews = locations.reduce((s, l) => s + Number(l.google_total_reviews || 0), 0);
+    // --- Fuzzy Review Term Filter (Levenshtein + space-insensitive, word-boundary safe for short terms) ---
+    const TERM_PRESETS = {
+      eurocard: { label: 'Eurocard', phrases: ['eurocard', 'eurokort', 'euro card'] },
+      spendwise: { label: 'Spendwise', phrases: ['spendwise', 'spend wise'] },
+      sas_mc: { label: 'SAS EuroBonus Mastercard', phrases: ['sas eurobonus', 'eurobonus', 'mastercard', 'master card', 'sas'] },
+      airplus: { label: 'AirPlus', phrases: ['airplus', 'air plus'] },
+    };
+
+    function levenshtein(a, b) {
+      if (a === b) return 0;
+      if (!a.length) return b.length;
+      if (!b.length) return a.length;
+      let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+      for (let i = 1; i <= a.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= b.length; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        }
+        prev = curr;
+      }
+      return prev[b.length];
+    }
+
+    function reviewMatchesPhrase(text, phrase) {
+      const low = (text || '').toLowerCase();
+      if (!low || !phrase) return false;
+      const p = phrase.toLowerCase().trim();
+      if (!p) return false;
+
+      const words = low.match(/[a-zåäö0-9]+/g) || [];
+      // Short terms (<=4 chars like 'sas') require exact whole-word match to avoid substring false positives
+      if (!p.includes(' ') && p.length <= 4) {
+        return words.includes(p);
+      }
+
+      if (low.includes(p)) return true;
+
+      // Space-collapsed check (e.g., "euro card" <-> "eurocard", "air plus" <-> "airplus")
+      const pNoSpace = p.replace(/\s+/g, '');
+      const textNoSpace = low.replace(/[^a-zåäö0-9]+/g, '');
+      if (pNoSpace.length >= 6 && textNoSpace.includes(pNoSpace)) return true;
+
+      // Typo-tolerant token match (Levenshtein <= 1 for len 5..7, <= 2 for len >= 8)
+      const maxDist = pNoSpace.length >= 8 ? 2 : 1;
+      for (const w of words) {
+        if (Math.abs(w.length - pNoSpace.length) <= maxDist && levenshtein(w, pNoSpace) <= maxDist) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function reviewMatchesPhrases(rev, phrases) {
+      const text = rev.review_text || '';
+      return phrases.some(ph => reviewMatchesPhrase(text, ph));
+    }
+
+    let activeReviews = [...allReviews];
+    let reviewsByPlace = new Map();
+    const selectedPresetIds = new Set();
+    let termFilterMode = 'include'; // 'include' | 'exclude'
+    let termFilterActive = false;
+
+    const customTermInput = document.getElementById('custom-term-input');
+    const termStatusEl = document.getElementById('term-status');
+    const termModeIncludeBtn = document.getElementById('term-mode-include');
+    const termModeExcludeBtn = document.getElementById('term-mode-exclude');
+
+    // Populate live match counts on each preset chip
+    for (const chip of document.querySelectorAll('.term-chip[data-term-id]')) {
+      const preset = TERM_PRESETS[chip.dataset.termId];
+      const count = allReviews.filter(r => reviewMatchesPhrases(r, preset.phrases)).length;
+      chip.querySelector('.term-chip-count').textContent = `(${count})`;
+    }
+
     const countrySet = [...new Set(locations.map(l => l.country))].sort();
-
-    let posTotal = 0, neuTotal = 0, negTotal = 0;
-    for (const r of DATA.reviews) {
-      if (r.sentiment_label === 'positive') posTotal++;
-      else if (r.sentiment_label === 'negative') negTotal++;
-      else neuTotal++;
-    }
-    const sampledTotal = DATA.reviews.length || 1;
-    const posPct = Math.round((posTotal / sampledTotal) * 100);
-    const neuPct = Math.round((neuTotal / sampledTotal) * 100);
-    const negPct = 100 - posPct - neuPct;
-
-    document.getElementById('kpi-locations').textContent = locations.length;
-    document.getElementById('kpi-countries').textContent = `Across ${countrySet.length} Nordic & Baltic countries`;
-    document.getElementById('kpi-avg-rating').textContent = `${avgRating.toFixed(2)} ★`;
-    document.getElementById('kpi-total-reviews').textContent = `${totalGoogleReviews.toLocaleString()} total Google reviews`;
-    document.getElementById('kpi-neg-pct').textContent = `${negPct}% Negative`;
-    document.getElementById('kpi-sent-counts').textContent = `${posTotal} pos · ${neuTotal} neu · ${negTotal} neg (${DATA.reviews.length} sampled)`;
-
-    const sentBar = document.getElementById('kpi-sent-bar');
-    for (const [cls, pct] of [['seg-pos', posPct], ['seg-neu', neuPct], ['seg-neg', negPct]]) {
-      const seg = document.createElement('span');
-      seg.className = cls;
-      seg.style.width = `${pct}%`;
-      sentBar.append(seg);
-    }
-
-    // --- Country Bars & Filter Dropdown ---
     const countrySelect = document.getElementById('country-select');
-    const countryStats = countrySet.map(country => {
-      const rows = locations.filter(l => l.country === country);
-      const rated = rows.filter(l => l.google_avg_rating !== '');
-      const avg = rated.length ? rated.reduce((s, l) => s + Number(l.google_avg_rating), 0) / rated.length : 0;
-      return { country, count: rows.length, avg };
-    }).sort((a, b) => b.avg - a.avg);
-
     const countryBarsEl = document.getElementById('country-bars');
-    for (const cs of countryStats) {
-      const opt = document.createElement('option');
-      opt.value = cs.country;
-      opt.textContent = `${cs.country} (${cs.count})`;
-      countrySelect.append(opt);
+    const sentBar = document.getElementById('kpi-sent-bar');
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'country-row';
-      btn.dataset.country = cs.country;
-      btn.setAttribute('aria-pressed', 'false');
-
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = cs.country;
-      const track = document.createElement('span');
-      track.className = 'bar-track';
-      const fill = document.createElement('span');
-      fill.className = 'bar-fill' + (cs.avg < 2.5 ? ' low' : cs.avg < 3.4 ? ' mid' : '');
-      fill.style.width = `${(cs.avg / 5) * 100}%`;
-      track.append(fill);
-
-      const meta = document.createElement('span');
-      meta.style.textAlign = 'right';
-      meta.textContent = `${cs.avg.toFixed(2)} ★ (${cs.count})`;
-
-      btn.append(nameSpan, track, meta);
-      btn.addEventListener('click', () => {
-        countrySelect.value = countrySelect.value === cs.country ? '' : cs.country;
-        applyFilters();
-      });
-      countryBarsEl.append(btn);
+    for (const c of countrySet) {
+      const cnt = locations.filter(l => l.country === c).length;
+      countrySelect.append(new Option(`${c} (${cnt})`, c));
     }
+
+    function renderKpisAndCountryBars() {
+      const activeLocs = termFilterActive
+        ? locations.filter(l => (reviewsByPlace.get(l.place_id) || []).length > 0)
+        : locations;
+      const ratedLocs = activeLocs.filter(l => l.google_avg_rating !== '' && l.google_avg_rating !== null);
+      const avgRating = ratedLocs.length
+        ? ratedLocs.reduce((s, l) => s + Number(l.google_avg_rating), 0) / ratedLocs.length
+        : null;
+      const totalReviewSum = termFilterActive
+        ? activeReviews.length
+        : locations.reduce((s, l) => s + Number(l.google_total_reviews || 0), 0);
+      const activeCountries = new Set(activeLocs.map(l => l.country)).size;
+
+      let posTotal = 0, neuTotal = 0, negTotal = 0;
+      for (const r of activeReviews) {
+        if (r.sentiment_label === 'positive') posTotal++;
+        else if (r.sentiment_label === 'negative') negTotal++;
+        else neuTotal++;
+      }
+      const sampledTotal = activeReviews.length || 1;
+      const posPct = activeReviews.length ? Math.round((posTotal / sampledTotal) * 100) : 0;
+      const neuPct = activeReviews.length ? Math.round((neuTotal / sampledTotal) * 100) : 0;
+      const negPct = activeReviews.length ? (100 - posPct - neuPct) : 0;
+
+      document.getElementById('kpi-locations').textContent = activeLocs.length;
+      document.getElementById('kpi-countries').textContent = `Across ${activeCountries} Nordic & Baltic countries`;
+      document.getElementById('kpi-avg-rating').textContent = avgRating !== null ? `${avgRating.toFixed(2)} ★` : 'N/A';
+      document.getElementById('kpi-total-reviews').textContent = termFilterActive
+        ? `${totalReviewSum.toLocaleString()} filtered reviews (recalculated)`
+        : `${totalReviewSum.toLocaleString()} total Google reviews`;
+      document.getElementById('kpi-neg-pct').textContent = activeReviews.length ? `${negPct}% Negative` : 'No matches';
+      document.getElementById('kpi-sent-counts').textContent = `${posTotal} pos · ${neuTotal} neu · ${negTotal} neg (${activeReviews.length} reviews)`;
+
+      sentBar.replaceChildren();
+      for (const [cls, pct] of [['seg-pos', posPct], ['seg-neu', neuPct], ['seg-neg', negPct]]) {
+        const seg = document.createElement('span');
+        seg.className = cls;
+        seg.style.width = `${pct}%`;
+        sentBar.append(seg);
+      }
+
+      // Rebuild country bars from current scores
+      const countryStats = countrySet.map(country => {
+        const rows = activeLocs.filter(l => l.country === country);
+        const rated = rows.filter(l => l.google_avg_rating !== '' && l.google_avg_rating !== null);
+        const avg = rated.length ? rated.reduce((s, l) => s + Number(l.google_avg_rating), 0) / rated.length : 0;
+        return { country, count: rows.length, avg };
+      }).filter(cs => cs.count > 0).sort((a, b) => b.avg - a.avg);
+
+      countryBarsEl.replaceChildren();
+      for (const cs of countryStats) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'country-row';
+        btn.dataset.country = cs.country;
+        btn.setAttribute('aria-pressed', String(countrySelect.value === cs.country));
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = cs.country;
+        const track = document.createElement('span');
+        track.className = 'bar-track';
+        const fill = document.createElement('span');
+        fill.className = 'bar-fill' + (cs.avg < 2.5 ? ' low' : cs.avg < 3.4 ? ' mid' : '');
+        fill.style.width = `${(cs.avg / 5) * 100}%`;
+        track.append(fill);
+
+        const meta = document.createElement('span');
+        meta.style.textAlign = 'right';
+        meta.textContent = `${cs.avg.toFixed(2)} ★ (${cs.count})`;
+
+        btn.append(nameSpan, track, meta);
+        btn.addEventListener('click', () => {
+          countrySelect.value = countrySelect.value === cs.country ? '' : cs.country;
+          applyFilters();
+        });
+        countryBarsEl.append(btn);
+      }
+    }
+
+    function rebuildReviewsIndex() {
+      reviewsByPlace = new Map();
+      for (const r of activeReviews) {
+        if (!reviewsByPlace.has(r.place_id)) reviewsByPlace.set(r.place_id, []);
+        reviewsByPlace.get(r.place_id).push(r);
+      }
+    }
+    rebuildReviewsIndex();
+    renderKpisAndCountryBars();
 
     // --- Build Semantic Table Rows Once (reordered in-place on sort) ---
     const table = document.getElementById('branch-table');
@@ -1221,11 +1439,14 @@
     const statusEl = document.getElementById('sort-status');
     const sortedInitial = [...locations].sort((a, b) => (Number(b.google_avg_rating || -1) - Number(a.google_avg_rating || -1)));
 
+    const rowByPlaceId = new Map();
     for (const loc of sortedInitial) {
       const tr = document.createElement('tr');
+      tr.dataset.placeId = loc.place_id;
       tr.dataset.country = loc.country;
       tr.dataset.rating = loc.google_avg_rating || '';
       tr.dataset.search = `${loc.location_name} ${loc.address} ${loc.country}`.toLowerCase();
+      rowByPlaceId.set(loc.place_id, tr);
 
       // Sticky row header
       const th = document.createElement('th');
@@ -1280,7 +1501,7 @@
       const revs = reviewsByPlace.get(loc.place_id) || [];
       btn.textContent = revs.length ? `View (${revs.length})` : 'No text';
       btn.disabled = revs.length === 0;
-      btn.addEventListener('click', () => openReviewsModal(loc, revs));
+      btn.addEventListener('click', () => openReviewsModal(loc, reviewsByPlace.get(loc.place_id) || []));
 
       const mapLink = document.createElement('a');
       mapLink.className = 'gmaps-link';
@@ -1349,8 +1570,9 @@
         if (ratingBand === 'low') matchesR = r !== null && r < 2.5;
         else if (ratingBand === 'mid') matchesR = r !== null && r >= 2.5 && r <= 3.5;
         else if (ratingBand === 'high') matchesR = r !== null && r > 3.5;
+        const hasActiveReviews = !termFilterActive || (reviewsByPlace.get(row.dataset.placeId) || []).length > 0;
 
-        const show = matchesQ && matchesC && matchesR;
+        const show = matchesQ && matchesC && matchesR && hasActiveReviews;
         row.hidden = !show;
         if (show) visible++;
       }
@@ -1419,6 +1641,7 @@
       const country = countrySelect.value;
       const ratingBand = ratingSelect.value;
       return locations.filter(loc => {
+        if (termFilterActive && (reviewsByPlace.get(loc.place_id) || []).length === 0) return false;
         const hay = `${loc.location_name} ${loc.address} ${loc.country}`.toLowerCase();
         if (q && !hay.includes(q)) return false;
         if (country && loc.country !== country) return false;
@@ -1777,7 +2000,7 @@
     let trendMetric = 'sentiment'; // 'sentiment' | 'rating'
 
     function computeTimeBuckets() {
-      const filtered = DATA.reviews.filter(r => {
+      const filtered = activeReviews.filter(r => {
         if (!r.publish_time || r.publish_time.length < 7) return false;
         const yr = Number(r.publish_time.slice(0, 4));
         if (trendScope === 'sweden' && !r.address.trim().endsWith('Sweden')) return false;
@@ -1998,6 +2221,146 @@
     bindToggle(document.getElementById('trend-gran-year'), document.getElementById('trend-gran-qtr'), v => { trendGran = v === 'a' ? 'year' : 'quarter'; });
     bindToggle(document.getElementById('trend-metric-sent'), document.getElementById('trend-metric-star'), v => { trendMetric = v === 'a' ? 'sentiment' : 'rating'; });
     renderTrendChart();
+
+    // --- Live Recalculation when Review Term Filter Changes ---
+    function updateTableRow(loc) {
+      const tr = rowByPlaceId.get(loc.place_id);
+      if (!tr) return;
+      tr.dataset.rating = loc.google_avg_rating !== '' && loc.google_avg_rating !== null ? String(loc.google_avg_rating) : '';
+
+      const rNum = loc.google_avg_rating !== '' && loc.google_avg_rating !== null ? Number(loc.google_avg_rating) : -1;
+      tr.cells[2].dataset.value = String(rNum);
+      const rSpan = tr.cells[2].querySelector('.rating-val');
+      rSpan.className = 'rating-val ' + (rNum >= 3.5 ? 'rating-high' : rNum >= 2.5 ? 'rating-mid' : rNum >= 0 ? 'rating-low' : '');
+      rSpan.textContent = rNum >= 0 ? `${rNum.toFixed(1)} ★` : 'N/A';
+
+      const totalRev = Number(loc.google_total_reviews || 0);
+      tr.cells[3].dataset.value = String(totalRev);
+      tr.cells[3].textContent = totalRev.toLocaleString();
+
+      const sNum = loc.avg_sentiment_score !== '' && loc.avg_sentiment_score !== null ? Number(loc.avg_sentiment_score) : -99;
+      tr.cells[4].dataset.value = String(sNum);
+      const sPill = tr.cells[4].querySelector('.pill');
+      if (sNum === -99) {
+        sPill.className = 'pill pill-neu';
+        sPill.textContent = 'N/A';
+      } else {
+        sPill.className = 'pill ' + (sNum >= 0.2 ? 'pill-pos' : sNum <= -0.2 ? 'pill-neg' : 'pill-neu');
+        sPill.textContent = `${sNum >= 0 ? '+' : ''}${sNum.toFixed(2)}`;
+      }
+
+      tr.cells[5].textContent = `${loc.positive_reviews} / ${loc.neutral_reviews} / ${loc.negative_reviews}`;
+
+      const revs = reviewsByPlace.get(loc.place_id) || [];
+      const viewBtn = tr.cells[6].querySelector('.review-btn');
+      viewBtn.textContent = revs.length ? `View (${revs.length})` : 'No text';
+      viewBtn.disabled = revs.length === 0;
+    }
+
+    function applyTermFilter() {
+      const customPhrases = customTermInput.value
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const phrases = [
+        ...[...selectedPresetIds].flatMap(id => TERM_PRESETS[id].phrases),
+        ...customPhrases,
+      ];
+
+      termFilterActive = phrases.length > 0;
+      if (!termFilterActive) {
+        activeReviews = [...allReviews];
+      } else {
+        activeReviews = allReviews.filter(r => {
+          const hit = reviewMatchesPhrases(r, phrases);
+          return termFilterMode === 'include' ? hit : !hit;
+        });
+      }
+
+      rebuildReviewsIndex();
+
+      // Recalculate per-location ratings, sentiment & counts from remaining reviews
+      for (const loc of locations) {
+        if (!termFilterActive) {
+          loc.google_avg_rating = loc._origRating;
+          loc.avg_sentiment_score = loc._origSent;
+          loc.positive_reviews = loc._origPos;
+          loc.neutral_reviews = loc._origNeu;
+          loc.negative_reviews = loc._origNeg;
+          loc.google_total_reviews = loc._origTotal;
+        } else {
+          const revs = reviewsByPlace.get(loc.place_id) || [];
+          const ratings = revs.map(r => Number(r.review_rating)).filter(Number.isFinite);
+          const scores = revs.map(r => Number(r.sentiment_score)).filter(Number.isFinite);
+          loc.google_avg_rating = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2) : '';
+          loc.avg_sentiment_score = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(3) : '';
+          loc.positive_reviews = String(revs.filter(r => r.sentiment_label === 'positive').length);
+          loc.neutral_reviews = String(revs.filter(r => r.sentiment_label === 'neutral').length);
+          loc.negative_reviews = String(revs.filter(r => r.sentiment_label === 'negative').length);
+          loc.google_total_reviews = String(revs.length);
+        }
+        updateTableRow(loc);
+      }
+
+      if (!termFilterActive) {
+        termStatusEl.textContent = 'No review term filter active — showing all sampled reviews and overall Google scores.';
+      } else {
+        const labels = [
+          ...[...selectedPresetIds].map(id => TERM_PRESETS[id].label),
+          ...customPhrases,
+        ];
+        const verb = termFilterMode === 'include' ? 'Keeping only' : 'Removing';
+        termStatusEl.replaceChildren();
+        const strong = document.createElement('strong');
+        strong.textContent = `${verb} reviews matching [${labels.join(', ')}]`;
+        termStatusEl.append(
+          strong,
+          document.createTextNode(` — ${activeReviews.length} of ${allReviews.length} sampled reviews remain; all scores recalculated live.`)
+        );
+      }
+
+      renderKpisAndCountryBars();
+      applyFilters();
+      renderTrendChart();
+    }
+
+    for (const chip of document.querySelectorAll('.term-chip[data-term-id]')) {
+      chip.addEventListener('click', () => {
+        const id = chip.dataset.termId;
+        if (selectedPresetIds.has(id)) {
+          selectedPresetIds.delete(id);
+          chip.setAttribute('aria-pressed', 'false');
+        } else {
+          selectedPresetIds.add(id);
+          chip.setAttribute('aria-pressed', 'true');
+        }
+        applyTermFilter();
+      });
+    }
+
+    termModeIncludeBtn.addEventListener('click', () => {
+      termFilterMode = 'include';
+      termModeIncludeBtn.setAttribute('aria-pressed', 'true');
+      termModeExcludeBtn.setAttribute('aria-pressed', 'false');
+      if (termFilterActive) applyTermFilter();
+    });
+
+    termModeExcludeBtn.addEventListener('click', () => {
+      termFilterMode = 'exclude';
+      termModeIncludeBtn.setAttribute('aria-pressed', 'false');
+      termModeExcludeBtn.setAttribute('aria-pressed', 'true');
+      if (termFilterActive) applyTermFilter();
+    });
+
+    customTermInput.addEventListener('input', applyTermFilter);
+    document.getElementById('term-clear-btn').addEventListener('click', () => {
+      selectedPresetIds.clear();
+      customTermInput.value = '';
+      for (const chip of document.querySelectorAll('.term-chip[data-term-id]')) {
+        chip.setAttribute('aria-pressed', 'false');
+      }
+      applyTermFilter();
+    });
   </script>
 </body>
 </html>

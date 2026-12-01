@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card support | SEB Kort hackathon</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f4f6f4;color:#14251e;font:16px/1.5 system-ui,sans-serif}header{background:#123d2e;color:white;padding:18px max(5vw,20px);display:flex;justify-content:space-between;align-items:center;gap:12px}header b{font-size:1.15rem}header span{font-size:.875rem;color:#d4e9dc}main{max-width:1160px;margin:auto;padding:36px 22px 60px}h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.05;letter-spacing:-.055em;font-weight:650;margin:10px 0 16px}h2{font-size:1.3rem;margin:0 0 10px}p{margin:0 0 14px}.hero{background:#e2eee5;border-radius:20px;padding:clamp(22px,5vw,50px);margin-bottom:28px}.hero p,.desc{color:#405a4c}.segments,.channels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:26px}button,input,textarea{font:inherit}button{cursor:pointer;border:1px solid #9ab0a3;border-radius:9px;padding:10px 14px;background:white;color:#163c2a;font-weight:650}button[aria-pressed=true]{background:#e2eee5;border-color:#196246;box-shadow:inset 0 0 0 1px #196246}.segments button{text-align:left}.card,.panel{background:white;border:1px solid #dce5de;border-radius:16px;padding:22px}.card{display:flex;flex-direction:column;align-items:start}.card p{flex:1}.icon{display:grid;place-items:center;background:#e2eee5;border-radius:10px;width:42px;height:42px;margin-bottom:15px;font-size:1.2rem}.primary{background:#165338;color:#fff;border-color:#165338}.back{margin-bottom:16px}.panel{max-width:780px}.panel label{display:grid;gap:6px;margin:12px 0;font-weight:650}input,textarea{width:100%;padding:10px;border:1px solid #829589;border-radius:8px;color:inherit}textarea{min-height:110px;resize:vertical}.notice{background:#e6f2e9;border-radius:10px;padding:12px;margin-top:16px;overflow-wrap:anywhere;white-space:pre-wrap}details{margin-top:10px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #257451;outline-offset:3px}@media(max-width:720px){.channels,.segments{grid-template-columns:1fr}main{padding-top:20px}}
+</style>
+<header><b>SEB Kort · Card support</b><span>Hackathon prototype</span> <a style="color:inherit" href="/dashboard">Open PAL dashboard</a></header>
+<main>
+<section id="home">
+<div class="hero"><h1>How can we help<br>with your card?</h1><p>Choose your customer type and how you’d like to contact us.</p></div>
+<h2 id="segmentLabel">Customer type</h2>
+<div class="segments" role="group" aria-labelledby="segmentLabel" id="segments">
+<button type="button" data-segment="private" aria-pressed="true">Private cardholder</button>
+<button type="button" data-segment="corporate" aria-pressed="false">Corporate cardholder</button>
+<button type="button" data-segment="admin" aria-pressed="false">Corporate card admin</button>
+</div>
+<h2>Contact options</h2><p id="examples" class="desc"></p>
+<div class="channels" id="channels">
+<article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Chat</h2><p>Describe what happened in a chat conversation.</p><button class="primary" data-channel="chat">Start demo chat</button></article>
+<article class="card"><span class="icon" aria-hidden="true">✉</span><h2>Email</h2><p>Write a subject and describe your question.</p><button class="primary" data-channel="email">Write demo email</button></article>
+<article class="card"><span class="icon" aria-hidden="true">☎</span><h2>Call customer service</h2><p>Walk through a sample support call and see how it is recorded.</p><button class="primary" data-channel="phone">Simulate a call</button></article>
+</div>
+</section>
+<section id="journey" hidden>
+<button class="back" id="back">Back to contact options</button>
+<div class="panel">
+<p class="desc" id="context"></p><h1 id="journeyTitle" tabindex="-1"></h1>
+<p class="desc" id="instruction"></p>
+<button type="button" id="example">Use sample scenario</button>
+<form id="capture">
+<label id="subjectRow" hidden>Subject<input id="subject" maxlength="50" autocomplete="off"></label>
+<label><span id="bodyLabel"></span><textarea id="body" maxlength="5000" required></textarea></label>
+<button class="primary" id="submit"></button>
+</form>
+<p class="notice" id="result" role="status" hidden></p>
+<details id="signal" hidden><summary>View captured customer signal</summary><pre id="payload"></pre></details>
+</div></section>
+</main>
+<script>
+const profiles={
+ private:{name:"Private cardholder",key:"private_cardholder",topics:"Card PIN, declined purchases and account access",subject:"Finding my card PIN",message:"I’m about to use my card in a shop and can’t find where to view my PIN in the app."},
+ corporate:{name:"Corporate cardholder",key:"corporate_cardholder",topics:"Expenses, receipts and company card limits",subject:"Receipts missing from expense report",message:"I photographed my receipts in the card app, but they didn’t appear in our expense system, so I had to upload them again."},
+ admin:{name:"Corporate card admin",key:"corporate_administrator",topics:"Card programme setup, cost centres and reporting",subject:"Updating cost centres for several cards",message:"Several company cards have outdated cost centres. Can I update them together before the next reporting cycle?"}
+};
+const channels={
+ chat:{name:"Chat",title:"Chat about your card",label:"Your message",action:"Send demo chat message",confirmation:"Demo support: Thanks for explaining what happened. Your message is captured as a chat signal."},
+ email:{name:"Email",title:"Write an email",label:"Describe your question",action:"Capture demo email",confirmation:"Your demo email was captured as a customer signal."},
+ phone:{name:"Customer call",title:"Simulate a support call",label:"What the customer says",action:"Complete demo call",confirmation:"Demo call complete. Your text was captured as a sample call transcript."}
+};
+const byId=id=>document.getElementById(id);
+let segment="private", channel="chat";
+function selectSegment(value){
+ segment=value;
+ for(const button of byId("segments").querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.segment===value));
+ byId("examples").textContent=profiles[value].topics;
+}
+function openChannel(value){
+ channel=value;const info=channels[value];
+ byId("home").hidden=true;byId("journey").hidden=false;
+ byId("context").textContent=profiles[segment].name+" · "+info.name;
+ byId("journeyTitle").textContent=info.title;
+ byId("instruction").textContent="Use a fictional example. This demo captures the signal on this screen.";
+ byId("capture").reset();byId("body").setCustomValidity("");
+ byId("result").hidden=true;byId("signal").hidden=true;byId("signal").open=false;
+ byId("subjectRow").hidden=value!=="email";byId("subject").required=value==="email";
+ byId("bodyLabel").textContent=info.label;byId("submit").textContent=info.action;
+ byId("journeyTitle").focus();
+}
+byId("segments").onclick=e=>{if(e.target.dataset.segment)selectSegment(e.target.dataset.segment);};
+byId("channels").onclick=e=>{if(e.target.dataset.channel)openChannel(e.target.dataset.channel);};
+byId("back").onclick=()=>{
+ byId("home").hidden=false;byId("journey").hidden=true;
+ byId("channels").querySelector('[data-channel="'+channel+'"]').focus();
+};
+byId("example").onclick=()=>{
+ const profile=profiles[segment];byId("subject").value=profile.subject;byId("body").value=profile.message;
+ byId("body").setCustomValidity("");byId("body").focus();
+};
+byId("body").oninput=()=>byId("body").setCustomValidity("");
+byId("capture").onsubmit=e=>{
+ e.preventDefault();const message=byId("body").value.trim();
+ if(!message){byId("body").setCustomValidity("Enter a sample message.");byId("body").reportValidity();return;}
+ const signal={persona:profiles[segment].key,channel,transcript:message,source:"hackathon_demo"};
+ if(channel==="email")signal.subject=byId("subject").value.trim();
+ byId("result").textContent=channels[channel].confirmation;byId("result").hidden=false;
+ byId("payload").textContent=JSON.stringify(signal,null,2);byId("signal").hidden=false;
+};
+selectSegment(segment);
+</script></html>
