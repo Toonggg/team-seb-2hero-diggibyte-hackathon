@@ -296,7 +296,7 @@ if(isGoldLive){
   if(row.w===week&&(!persona||row.p===persona)&&Object.hasOwn(counts,row.c))counts[row.c]++;
  }
 }
-const channels=[["Email",counts.email,"#308800"],["Chat",counts.chat,"#0062bc"],["Customer call",counts.phone,"#45b400"]];
+const channels=[["Email",counts.email,"#1a1a1a"],["Chat",counts.chat,"#0062bc"],["Customer call",counts.phone,"#60cd18"]];
 const unclassified=touchpointsTotal-counts.email-counts.chat-counts.phone;
 if(unclassified>0)channels.push(["Other",unclassified,"#9aaea4"]);
 let stop=0;
