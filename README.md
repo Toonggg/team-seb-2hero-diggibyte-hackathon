@@ -1,13 +1,7 @@
-# Databricks Hackathon
+# SEB Kort customer signals
 
-Central repository for our team's code, notebooks, and hackathon files.
+Deploy as a custom Databricks App. Extract this archive and upload the app files together into a workspace folder. Create a custom app and deploy from that folder. Open its app URL.
 
-## Setup
+The home page demonstrates chat, email and phone capture. /dashboard opens the PAL prototype with a bundled synthetic data snapshot and simulated telemetry. Demo inputs stay on the customer screen and PAL decisions use browser storage. There is no live data integration.
 
-1. Clone the repository.
-2. Create a virtual environment and install dependencies (if applicable):
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-3. Keep credentials and Databricks tokens in `.env` or `.databrickscfg` (both are gitignored).
+To run locally, use node server.js from this directory and open http://localhost:8000.
