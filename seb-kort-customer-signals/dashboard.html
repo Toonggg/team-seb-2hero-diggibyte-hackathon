@@ -402,9 +402,57 @@ if(goldTopicsPayload&&Array.isArray(goldTopicsPayload.topics)&&goldTopicsPayload
  }).join("");
 }
 if(typeof window.__fetchGoldTopics==="function")window.__fetchGoldTopics(week,persona);
-const relevant=examples.filter(item=>!persona||item.person===personas[persona]);
-
-$("insights").innerHTML=relevant.map(item=>'<div class="record"><button type="button" class="pain-link" data-stage="'+item.id+'">'+item.title+'</button></div>').join("");
+if(goldTopicsPayload&&Array.isArray(goldTopicsPayload.topics)&&goldTopicsPayload.topics.length){
+ const linkedIssues=[];
+ const seenIssueIds=new Set();
+ for(const topic of goldTopicsPayload.topics){
+  for(const st of topic.subtopics){
+   for(const iss of (st.issues||[])){
+    if(!iss||!iss.issue_id||seenIssueIds.has(iss.issue_id))continue;
+    seenIssueIds.add(iss.issue_id);
+    linkedIssues.push({topic,st,iss});
+   }
+  }
+ }
+ // Prioritize lowest CSAT issues first, then show up to 12 linked issues under Topics to Review
+ linkedIssues.sort((a,b)=>{
+  const ca=a.iss.csat_score==null?99:Number(a.iss.csat_score);
+  const cb=b.iss.csat_score==null?99:Number(b.iss.csat_score);
+  if(ca!==cb)return ca-cb;
+  return b.st.issueCount-a.st.issueCount;
+ });
+ $("insights").replaceChildren();
+ for(const {topic,st,iss} of linkedIssues.slice(0,12)){
+  const findingId="gold_issue:"+iss.issue_id;
+  topicFindings.set(findingId,{
+   id:findingId,
+   title:iss.issue_text||st.name,
+   person:personas[iss.persona]||personas[persona]||"All customer segments",
+   area:topic.name,
+   type:"Linked issue",
+   summary:topic.name+" → "+st.name+(st.definition?" · "+st.definition:""),
+   rows:[{
+    id:iss.conversation_id,
+    w:iss.week_iso||week,
+    c:iss.channel||"chat",
+    p:iss.persona||persona,
+    k:iss.conversation_id,
+    x:iss.issue_text+(iss.csat_score!=null?" (CSAT: "+iss.csat_score+"/5)":"")
+   }]
+  });
+  const rec=document.createElement("div");rec.className="record";
+  const btn=document.createElement("button");btn.type="button";btn.className="pain-link";
+  btn.dataset.stage=findingId;
+  btn.textContent=iss.issue_text||st.name;
+  const meta=document.createElement("small");meta.style.display="block";meta.style.marginTop="4px";
+  meta.textContent=[topic.name,st.name,iss.conversation_id,iss.channel,iss.csat_score!=null?"CSAT "+iss.csat_score+"/5":null].filter(Boolean).join(" · ");
+  rec.append(btn,meta);
+  $("insights").append(rec);
+ }
+}else{
+ const relevant=examples.filter(item=>!persona||item.person===personas[persona]);
+ $("insights").innerHTML=relevant.map(item=>'<div class="record"><button type="button" class="pain-link" data-stage="'+item.id+'">'+item.title+'</button></div>').join("");
+}
 }
 $("persona").onchange=$("week").onchange=performance;
 function reviewClick(event){
